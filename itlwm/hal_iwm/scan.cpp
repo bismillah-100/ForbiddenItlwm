@@ -979,6 +979,7 @@ iwm_scan(struct iwm_softc *sc)
             sc->sc_flags &= ~(IWM_FLAG_SCANNING | IWM_FLAG_BGSCAN);
         }
     }
+    ic->ic_scan_restart = false;
     // A foreground scan replaces any background scan, so net80211's flag goes too. Aborting the firmware's
     // background scan clears only the driver's own flags, and if this scan then finds nothing to join (after a
     // disconnect, say), ieee80211_end_scan just scans again without clearing IEEE80211_F_BGSCAN. The flag then
