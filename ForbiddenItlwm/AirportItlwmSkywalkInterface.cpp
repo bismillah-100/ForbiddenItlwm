@@ -1015,7 +1015,12 @@ setASSOCIATE(struct apple80211_assoc_data *ad)
         memcpy(rsn_ie_data.ie, ad->ad_rsn_ie, rsn_ie_data.len);
         setRSN_IE(&rsn_ie_data);
 
-        return associateSSID(ad->ad_ssid, ad->ad_ssid_len, ad->ad_bssid, ad->ad_auth_lower, ad->ad_auth_upper, ad->ad_key.key, ad->ad_key.key_len, ad->ad_key.key_index);
+        IOReturn assocStatus = associateSSID(ad->ad_ssid, ad->ad_ssid_len, ad->ad_bssid, ad->ad_auth_lower, ad->ad_auth_upper, ad->ad_key.key, ad->ad_key.key_len, ad->ad_key.key_index);
+        if (assocStatus == kIOReturnSuccess && ic->ic_state == IEEE80211_S_SCAN && ic->ic_scan_restart_supported) {
+            ic->ic_join_now = true;
+            ic->ic_newstate(ic, IEEE80211_S_SCAN, -1);
+        }
+        return assocStatus;
     }
     return kIOReturnSuccess;
 }
