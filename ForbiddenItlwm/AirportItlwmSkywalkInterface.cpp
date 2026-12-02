@@ -1006,13 +1006,20 @@ setASSOCIATE(struct apple80211_assoc_data *ad)
                                    ad->ad_key.key, ad->ad_key.key_len, ad->ad_key.key_index))
             return kIOReturnBadArgument;
         disassocIsVoluntary = false;
+        bzero(&auth_type_data, sizeof(auth_type_data));
         auth_type_data.version = APPLE80211_VERSION;
         auth_type_data.authtype_upper = ad->ad_auth_upper;
         auth_type_data.authtype_lower = ad->ad_auth_lower;
         setAUTH_TYPE(&auth_type_data);
+        bzero(&rsn_ie_data, sizeof(rsn_ie_data));
         rsn_ie_data.version = APPLE80211_VERSION;
-        rsn_ie_data.len = ad->ad_rsn_ie[1] + 2;
-        memcpy(rsn_ie_data.ie, ad->ad_rsn_ie, rsn_ie_data.len);
+        if (ad->ad_rsn_ie_len > 0) {
+            uint32_t rsn_len = ad->ad_rsn_ie[1] + 2;
+            if (rsn_len > sizeof(rsn_ie_data.ie))
+                rsn_len = sizeof(rsn_ie_data.ie);
+            rsn_ie_data.len = rsn_len;
+            memcpy(rsn_ie_data.ie, ad->ad_rsn_ie, rsn_ie_data.len);
+        }
         setRSN_IE(&rsn_ie_data);
 
         IOReturn assocStatus = associateSSID(ad->ad_ssid, ad->ad_ssid_len, ad->ad_bssid, ad->ad_auth_lower, ad->ad_auth_upper, ad->ad_key.key, ad->ad_key.key_len, ad->ad_key.key_index);
