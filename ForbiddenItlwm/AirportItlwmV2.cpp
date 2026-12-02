@@ -3367,9 +3367,16 @@ IOReturn AirportItlwm::enable(IO80211SkywalkInterface *netif)
     if (!_fCommandGate)         // audit D05
         return kIOReturnNotReady;
     _fCommandGate->enable();
+#ifdef AIRPORT_WCL
+    return _fCommandGate->runAction(
+        [](OSObject *owner, void *, void *, void *, void *) -> IOReturn {
+            return static_cast<AirportItlwm *>(owner)->applyPowerState();
+        });
+#else
     if (power_state)
         enableAdapterWhenPowered();
     return kIOReturnSuccess;
+#endif
 }
 
 IOReturn AirportItlwm::disable(IO80211SkywalkInterface *netif)
@@ -4026,30 +4033,44 @@ setPOWER(OSObject *object,
 #ifdef AIRPORT_WCL
     if (!pd)
         return kIOReturnError;
-    IOLog("itlwm: setPOWER: num_radios[%d]  power_state(0:%u  1:%u  2:%u  3:%u)\n", pd->num_radios, pd->power_state[0], pd->power_state[1], pd->power_state[2], pd->power_state[3]);
-    if (pd->num_radios > 0) {
-        bool isRunning = (fHalService->get80211Controller()->ic_ac.ac_if.if_flags & IFF_RUNNING) != 0;
-        if (pd->power_state[0] == 0) {
-            if (lidWakeEnabled) {
-                power_state = 0; // An off request wins even while firmware startup releases the gate.
-                __atomic_add_fetch(&radioOffGeneration, 1U, __ATOMIC_RELEASE);
-            }
-            fHalService->get80211Controller()->ic_wcl_mac_reconfig = false;
-            enableAwaitingPowerOn = false;
-            changePowerStateToPriv(kPowerStateOff);
-            if (fHalService->get80211Controller()->ic_ac.ac_if.if_flags & (IFF_UP | IFF_RUNNING)) {
-                net80211_ifstats(fHalService->get80211Controller());
-                disableAdapter(bsdInterface);
-            }
-        } else {
-            changePowerStateToPriv(kPowerStateOn);
-            if (!isRunning)
-                enableAdapterWhenPowered();
-        }
-        power_state = (pd->power_state[0]);
-    }
+    return _fCommandGate->runAction(setPowerGated, pd);
+}
 
+IOReturn AirportItlwm::setPowerGated(OSObject *owner, void *arg0, void *, void *, void *)
+{
+    auto self = static_cast<AirportItlwm *>(owner);
+    auto pd = static_cast<apple80211_power_data *>(arg0);
+    if (!pd->num_radios)
+        return kIOReturnSuccess;
+    self->power_state = pd->power_state[0] != 0;
+    auto ic = self->fHalService->get80211Controller();
+    IOLog("itlwm: radio power=%u pm=%u flags=0x%x\n",
+          self->power_state, self->pmPowerState, ic->ic_if.if_flags);
+    if (!self->power_state) {
+        if (self->lidWakeEnabled) {
+            self->power_state = 0; // An off request wins even while firmware startup releases the gate.
+            __atomic_add_fetch(&self->radioOffGeneration, 1U, __ATOMIC_RELEASE);
+        }
+        ic->ic_wcl_mac_reconfig = false;
+        self->enableAwaitingPowerOn = false;
+        if (ic->ic_if.if_flags & (IFF_UP | IFF_RUNNING))
+            net80211_ifstats(ic);
+    }
+    self->changePowerStateToPriv(self->power_state ? kPowerStateOn : kPowerStateOff);
+    return self->applyPowerState();
+}
+
+IOReturn AirportItlwm::applyPowerState()
+{
+    auto ifp = &fHalService->get80211Controller()->ic_if;
+    if (!power_state || pmPowerState != kPowerStateOn) {
+        disableAdapter(bsdInterface);
+        return kIOReturnSuccess;
+    }
+    if (!(ifp->if_flags & IFF_UP))
+        return enableAdapter(bsdInterface);
     return kIOReturnSuccess;
+}
 #else
     if (!pd)
         return kIOReturnError;
@@ -4072,8 +4093,8 @@ setPOWER(OSObject *object,
     }
 
     return kIOReturnSuccess;
-#endif
 }
+#endif
 
 // XYLog reaches only the serial console on a normal boot, so requests that end up in these unsupported
 // entries are also counted in the registry, as one snapshot: entry, command, direction where known, and
@@ -4386,7 +4407,14 @@ void AirportItlwm::setPowerStateOff()
     }
 #endif
     enableAwaitingPowerOn = false;
+#ifdef AIRPORT_WCL
+    IOLog("itlwm: PM off radio=%u flags=0x%x\n",
+          power_state, fHalService->get80211Controller()->ic_if.if_flags);
+    fHalService->get80211Controller()->ic_wcl_mac_reconfig = false;
+    applyPowerState();
+#else
     disableAdapter(bsdInterface);
+#endif
     pmPolicyMaker->acknowledgeSetPowerState();
 }
 
@@ -4475,12 +4503,18 @@ void AirportItlwm::setPowerStateOn()
         restoreLidRadio();
 #endif
     pmPolicyMaker->acknowledgeSetPowerState();
+#ifdef AIRPORT_WCL
+    IOReturn status = applyPowerState();
+    IOLog("itlwm: PM on radio=%u flags=0x%x activation=0x%x\n",
+          power_state, fHalService->get80211Controller()->ic_if.if_flags, status);
+#else
     // Wi-Fi was asked for while the card was still off (#38): start it now that it's powered.
     if (enableAwaitingPowerOn && power_state) {
         enableAwaitingPowerOn = false;
         XYLog("%s: starting the deferred Wi-Fi enable\n", __FUNCTION__);
         enableAdapter(bsdInterface);
     }
+#endif
 }
 
 // #38: on a full wake macOS can ask for Wi-Fi (setPOWER, or the interface's enable) a few milliseconds

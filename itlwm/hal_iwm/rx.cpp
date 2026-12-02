@@ -1177,7 +1177,11 @@ iwm_rx_pkt(struct iwm_softc *sc, struct iwm_rx_data *data, struct mbuf_list *ml)
                 }
                 
                 sc->sc_uc.uc_intr = 1;
+#ifdef AIRPORT_WCL
+                getMainCommandGate()->commandWakeup(&sc->sc_uc.uc_intr);
+#else
                 wakeupOn(&sc->sc_uc);
+#endif
                 break;
             }
                 
@@ -1193,6 +1197,9 @@ iwm_rx_pkt(struct iwm_softc *sc, struct iwm_rx_data *data, struct mbuf_list *ml)
                 else
                     XYLog("%s: PHY DB section longer than its notification, ignored\n", DEVNAME(sc));
                 sc->sc_init_complete |= IWM_CALIB_COMPLETE;
+#ifdef AIRPORT_WCL
+                getMainCommandGate()->commandWakeup(&sc->sc_init_complete);
+#endif
                 //                wakeupOn(&sc->sc_init_complete);
                 break;
             }
@@ -1294,7 +1301,11 @@ iwm_rx_pkt(struct iwm_softc *sc, struct iwm_rx_data *data, struct mbuf_list *ml)
                 
             case IWM_INIT_COMPLETE_NOTIF:
                 sc->sc_init_complete |= IWM_INIT_COMPLETE;
+#ifdef AIRPORT_WCL
+                getMainCommandGate()->commandWakeup(&sc->sc_init_complete);
+#else
                 wakeupOn(&sc->sc_init_complete);
+#endif
                 break;
                 
             case IWM_SCAN_OFFLOAD_COMPLETE: {
