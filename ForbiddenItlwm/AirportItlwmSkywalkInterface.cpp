@@ -258,7 +258,7 @@ void AirportItlwmSkywalkInterface::setGTK(const u_int8_t *gtk, size_t key_len, u
     struct ieee80211_key *k;
     int keylen;
     
-    if (gtk != NULL) {
+    if (gtk != NULL && kid < IEEE80211_WEP_NKID) {
         /* check that key length matches that of group cipher */
         keylen = ieee80211_cipher_keylen(ni->ni_rsngroupcipher);
         if (keylen < 0 || key_len != (size_t)keylen) {
