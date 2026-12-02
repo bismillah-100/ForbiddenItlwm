@@ -1658,8 +1658,10 @@ ieee80211_save_ie(const u_int8_t *frm, u_int8_t **ie)
     int len = 2 + frm[1];
     
     if (*ie == NULL || olen != len) {
-        if (*ie != NULL)
+        if (*ie != NULL) {
             free(*ie);
+            *ie = NULL;
+        }
         *ie = (u_int8_t *)malloc(len, 0, 0);
         if (*ie == NULL)
             return ENOMEM;
@@ -1677,8 +1679,11 @@ ieee80211_save_ie_tlv(const u_int8_t *frm, u_int8_t **ie, uint32_t *accept_len, 
     int olen = *accept_len;
     
     if (*ie == NULL || olen != len) {
-        if (*ie != NULL && *accept_len > 0)
+        if (*ie != NULL && *accept_len > 0) {
             free(*ie);
+            *ie = NULL;
+            *accept_len = 0;
+        }
         *ie = (u_int8_t *)malloc(len, 1, 1);
         if (*ie == NULL)
             return ENOMEM;
